@@ -74,7 +74,7 @@ const R=34;
 let COUNT=BEATS.length-1;
 const RAW_TURNS = %%TURNS%%;
 let TURN_SET = new Set(RAW_TURNS);
-let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
+let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], missMarks=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
 let countdownFrame=0, countdownStart=0, countdownDuration=BEATS[0]*1000;
 const SPEED_UP_SET = new Set([32,96,160,224,288,352]);
@@ -131,10 +131,16 @@ function segmentAngles(index){
   if(Math.abs(Math.abs(d)-Math.PI)<.001)d=-Math.PI;
   return {from,to,delta:d};
 }
-function reset(){
-  step=0;score=0;combo=0;best=0;particles=[];camera={x:nodes[0].x,y:nodes[0].y};pivotTween=null;
-  const a=segmentAngles(0);currentAngle=a.from;targetAngle=a.to;angleDelta=a.delta;pivot={...nodes[0]};
+function prepareStartView(){
+  step=0;score=0;combo=0;best=0;particles=[];missMarks=[];pivotTween=null;
+  pivot={...nodes[0]};camera={x:nodes[0].x,y:nodes[0].y};
+  const a=segmentAngles(0);currentAngle=a.from;targetAngle=a.to;angleDelta=a.delta;
   segmentStartTime=BEATS[0];
+  scoreEl.textContent='0';comboEl.textContent='0';stepEl.textContent='0 / '+COUNT;
+  progress.style.width='0%';
+}
+function reset(){
+  prepareStartView();
   scoreEl.textContent='0';comboEl.textContent='0';stepEl.textContent='0 / '+COUNT;
   progress.style.width='0%';feedback.textContent='음악을 듣고 박자에 맞춰 입력하세요';state='playing';
 }
@@ -168,12 +174,23 @@ function advance(now){
   stepEl.textContent=step+' / '+COUNT;
 }
 function restart(){
-  cancelAnimationFrame(countdownFrame);audio.pause();audio.currentTime=0;state='ready';
+  cancelAnimationFrame(countdownFrame);audio.pause();audio.currentTime=0;state='ready';prepareStartView();
   cover.style.display='flex';
   cover.innerHTML='<h2>VOICE OF WIND</h2><p>아무 키나 누르면 시작합니다.<br>카운트다운은 음원의 무음 구간에 맞춰 진행됩니다.</p><button id="start">아무 키나 눌러 시작</button>';
   document.getElementById('start').onclick=startGame;feedback.textContent='준비 완료';progress.style.width='0%';
 }
-function input(){
+function markWrongClick(event){
+  if(!event)return;
+  const rect=canvas.getBoundingClientRect();
+  const sx=canvas.width/rect.width, sy=canvas.height/rect.height;
+  const cx=(event.clientX-rect.left)*sx, cy=(event.clientY-rect.top)*sy;
+  const scale=Math.min(1.05,Math.max(.52,Math.min(960/760,540/620)));
+  const wx=(cx-480+camera.x*scale)/scale;
+  const wy=(cy-270+camera.y*scale)/scale;
+  missMarks.push({x:wx,y:wy,life:1});
+  if(missMarks.length>30)missMarks.shift();
+}
+function input(event){
   if(state!=='playing')return;
   const now=audio.currentTime, target=BEATS[step+1];
   const diff=now-target;
@@ -184,16 +201,19 @@ function input(){
     const p=planetPos(now);burst(p.x,p.y,'#4bd2ff');
     advance(now);
   }else if(diff>hitWindow){
+    markWrongClick(event);
     state='failed';audio.pause();combo=0;feedback.textContent='MISS — 다시 도전해 보세요';feedback.style.color='#ff6b87';
     const percent=Math.max(0,Math.min(100,Math.round(step/COUNT*100)));
     cover.style.display='flex';cover.innerHTML='<h2>GAME OVER</h2><p>진행률 <strong style="color:#55d5ff;font-size:30px">'+percent+'%</strong><br>점수 '+score.toLocaleString()+' · 최고 콤보 '+best+'<br>다시 도전해 보세요.</p><button id="again">RESTART</button>';document.getElementById('again').onclick=restart;
   }else{
+    markWrongClick(event);
     feedback.textContent='READY';feedback.style.color='#8ca6c8';
   }
 }
 function startGame(){
   if(state==='countdown'||state==='playing')return;
   cancelAnimationFrame(countdownFrame);
+  prepareStartView();
   audio.pause();audio.currentTime=0;state='countdown';countdownStart=performance.now();
   countdownDuration=Math.max(1500,BEATS[0]*1000);
   cover.style.display='flex';
@@ -226,7 +246,7 @@ window.addEventListener('keydown',e=>{
   if(state==='countdown'){e.preventDefault();return;}
   if(e.code==='Space'){e.preventDefault();input();}
 });
-canvas.addEventListener('pointerdown',input);
+canvas.addEventListener('pointerdown',e=>input(e));
 function burst(x,y,color){for(let i=0;i<12;i++){const a=Math.random()*Math.PI*2,s=1+Math.random()*3;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color})}}
 function drawTile(p,idx){
   const isTurn=TURN_SET.has(idx);
@@ -266,14 +286,18 @@ function render(ts){
   const scale=Math.min(1.05,Math.max(.52,Math.min(960/760,540/620)));
   ctx.save();ctx.translate(480-camera.x*scale,270-camera.y*scale);ctx.scale(scale,scale);
   ctx.beginPath();nodes.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#d5e3f355';ctx.lineWidth=10;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
-  const lo=Math.max(0,step-8),hi=Math.min(nodes.length,step+13);
-  for(let i=lo;i<hi;i++)drawTile(nodes[i],i);
+  for(let i=0;i<nodes.length;i++)drawTile(nodes[i],i);
   // 타일 중심으로 이동하는 행성도 보간해, 허용 판정 범위 안에서 일찍 입력해도 순간이동하지 않는다.
   ctx.beginPath();ctx.moveTo(visualPivot.x,visualPivot.y);ctx.lineTo(active.x,active.y);ctx.strokeStyle='#dcecff80';ctx.lineWidth=3;ctx.stroke();
   const red=step%2===0?visualPivot:active,blue=step%2===0?active:visualPivot;
   ctx.shadowBlur=20;ctx.shadowColor='#ff547c';ctx.beginPath();ctx.arc(red.x,red.y,12,0,Math.PI*2);ctx.fillStyle='#ff547c';ctx.fill();
   ctx.shadowColor='#4acbff';ctx.beginPath();ctx.arc(blue.x,blue.y,12,0,Math.PI*2);ctx.fillStyle='#4acbff';ctx.fill();ctx.shadowBlur=0;
   for(let i=particles.length-1;i>=0;i--){const q=particles[i];ctx.globalAlpha=q.life;ctx.fillStyle=q.color;ctx.beginPath();ctx.arc(q.x,q.y,3,0,Math.PI*2);ctx.fill();q.x+=q.vx;q.y+=q.vy;q.life-=.035;if(q.life<=0)particles.splice(i,1)}
+  // 빗나간 클릭 위치에 작은 X 표시를 남긴다.
+  ctx.globalAlpha=1;ctx.lineWidth=3;ctx.lineCap='round';
+  for(const m of missMarks){
+    ctx.strokeStyle='#ff5b78';ctx.beginPath();ctx.moveTo(m.x-6,m.y-6);ctx.lineTo(m.x+6,m.y+6);ctx.moveTo(m.x+6,m.y-6);ctx.lineTo(m.x-6,m.y+6);ctx.stroke();
+  }
   ctx.restore();
   if(state==='playing'){
     const target=BEATS[step+1], remaining=target-now;
