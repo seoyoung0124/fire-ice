@@ -65,12 +65,15 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:manip
  <audio id="music" preload="auto" src="data:audio/mpeg;base64,%%AUDIO%%"></audio>
 </div>
 <script>
-const BEATS = %%BEATS%%;
+const RAW_BEATS = %%BEATS%%;
+let BEATS = RAW_BEATS;
 const audio=document.getElementById('music'), canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
 const cover=document.getElementById('cover'), startBtn=document.getElementById('start');
 const scoreEl=document.getElementById('score'),comboEl=document.getElementById('combo'),stepEl=document.getElementById('step'),feedback=document.getElementById('feedback'),progress=document.getElementById('progress');
-const R=34, COUNT=BEATS.length-1;
-const TURN_SET = new Set(%%TURNS%%);
+const R=34;
+let COUNT=BEATS.length-1;
+const RAW_TURNS = %%TURNS%%;
+let TURN_SET = new Set(RAW_TURNS);
 let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
 const SPEED_UP_SET = new Set([32,33,34,35,96,97,98,99,160,161,162,163,224,225,226,227,288,289,290,291,352,353,354,355]);
@@ -79,25 +82,41 @@ const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
 const TILE = 64, GAP = 64;
 let tileKinds = [];
 function buildMap(){
-  nodes=[{x:0,y:0}]; dirs=[]; tileKinds=[];
-  let dir=0, turnNumber=0;
-  const visited=new Set(['0,0']);
+  const rawTurns=new Set(RAW_TURNS), schedule=[RAW_BEATS[0]], kinds=[], turns=[];
+  for(let i=0;i<RAW_BEATS.length-1;){
+    const outIndex=kinds.length;
+    if(SPEED_UP_SET.has(i)){
+      const mid=(RAW_BEATS[i]+RAW_BEATS[i+1])/2;
+      schedule.push(mid,RAW_BEATS[i+1]);kinds.push('fast','fast');
+      if(rawTurns.has(i))turns.push(outIndex);
+      i++;
+    }else if(SLOW_DOWN_SET.has(i)&&i+2<RAW_BEATS.length){
+      schedule.push(RAW_BEATS[i+2]);kinds.push('slow');
+      if(rawTurns.has(i)||rawTurns.has(i+1))turns.push(outIndex);
+      i+=2;
+    }else{
+      schedule.push(RAW_BEATS[i+1]);kinds.push('normal');
+      if(rawTurns.has(i))turns.push(outIndex);
+      i++;
+    }
+  }
+  BEATS=schedule;COUNT=BEATS.length-1;TURN_SET=new Set(turns);tileKinds=kinds;
+  nodes=[{x:0,y:0}];dirs=[];
+  let dir=0,turnNumber=0;const visited=new Set(['0,0']);
   for(let i=0;i<COUNT;i++){
     if(TURN_SET.has(i)){
       const side=TURN_SIDE[turnNumber%TURN_SIDE.length];
       for(const candidate of [side,-side]){
-        const nd=(dir+candidate+4)%4;
-        const v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
-        const prev=nodes[nodes.length-1], key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
+        const nd=(dir+candidate+4)%4,v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
+        const prev=nodes[nodes.length-1],key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
         if(!visited.has(key)){dir=nd;break;}
       }
       turnNumber++;
     }
     dirs.push(dir);
-    const v=[[1,0],[0,1],[-1,0],[0,-1]][dir];
-    const prev=nodes[nodes.length-1], next={x:prev.x+v[0]*GAP,y:prev.y+v[1]*GAP};
+    const v=[[1,0],[0,1],[-1,0],[0,-1]][dir],prev=nodes[nodes.length-1];
+    const next={x:prev.x+v[0]*GAP,y:prev.y+v[1]*GAP};
     visited.add(next.x+','+next.y);nodes.push(next);
-    tileKinds.push(TURN_SET.has(i)?'turn':SPEED_UP_SET.has(i)?'fast':SLOW_DOWN_SET.has(i)?'slow':'normal');
   }
 }
 function norm(a){while(a<=-Math.PI)a+=Math.PI*2;while(a>Math.PI)a-=Math.PI*2;return a}
