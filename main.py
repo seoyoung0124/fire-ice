@@ -61,7 +61,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:manip
   <div class="overlay" id="cover"><h2>VOICE OF WIND</h2><p>음악의 박자에 맞춰 클릭하거나 스페이스바를 누르세요.<br>행성이 다음 타일에 도착하는 순간 입력하면 됩니다.</p><button id="start">PLAY</button></div>
  </div>
  <div class="bar"><div class="fill" id="progress"></div></div>
- <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · 실패하면 다시 시작할 수 있습니다.</div>
+ <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · » 빠른 구간 · Ⅱ 느린 구간 · ↱ 방향 전환</div>
  <audio id="music" preload="auto" src="data:audio/mpeg;base64,%%AUDIO%%"></audio>
 </div>
 <script>
@@ -69,23 +69,35 @@ const BEATS = %%BEATS%%;
 const audio=document.getElementById('music'), canvas=document.getElementById('game'), ctx=canvas.getContext('2d');
 const cover=document.getElementById('cover'), startBtn=document.getElementById('start');
 const scoreEl=document.getElementById('score'),comboEl=document.getElementById('combo'),stepEl=document.getElementById('step'),feedback=document.getElementById('feedback'),progress=document.getElementById('progress');
-const R=34, GAP=88, COUNT=BEATS.length-1;
+const R=34, COUNT=BEATS.length-1;
 const TURN_SET = new Set(%%TURNS%%);
 let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
+const SPEED_UP_SET = new Set([32,33,34,35,96,97,98,99,160,161,162,163,224,225,226,227,288,289,290,291,352,353,354,355]);
+const SLOW_DOWN_SET = new Set([64,65,66,67,128,129,130,131,192,193,194,195,256,257,258,259,320,321,322,323,384,385,386,387]);
+const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
+const TILE = 64, GAP = 64;
+let tileKinds = [];
 function buildMap(){
-  nodes=[{x:0,y:0}]; dirs=[];
+  nodes=[{x:0,y:0}]; dirs=[]; tileKinds=[];
   let dir=0, turnNumber=0;
-  // 강한 박자에 회전을 배치하고, 나머지 박자는 직선으로 이어 음악의 프레이즈를 살린다.
+  const visited=new Set(['0,0']);
   for(let i=0;i<COUNT;i++){
     if(TURN_SET.has(i)){
-      dir=(dir+(turnNumber%2===0?1:3))%4;
+      const side=TURN_SIDE[turnNumber%TURN_SIDE.length];
+      for(const candidate of [side,-side]){
+        const nd=(dir+candidate+4)%4;
+        const v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
+        const prev=nodes[nodes.length-1], key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
+        if(!visited.has(key)){dir=nd;break;}
+      }
       turnNumber++;
     }
     dirs.push(dir);
     const v=[[1,0],[0,1],[-1,0],[0,-1]][dir];
-    const prev=nodes[nodes.length-1];
-    nodes.push({x:prev.x+v[0]*GAP,y:prev.y+v[1]*GAP});
+    const prev=nodes[nodes.length-1], next={x:prev.x+v[0]*GAP,y:prev.y+v[1]*GAP};
+    visited.add(next.x+','+next.y);nodes.push(next);
+    tileKinds.push(TURN_SET.has(i)?'turn':SPEED_UP_SET.has(i)?'fast':SLOW_DOWN_SET.has(i)?'slow':'normal');
   }
 }
 function norm(a){while(a<=-Math.PI)a+=Math.PI*2;while(a>Math.PI)a-=Math.PI*2;return a}
@@ -159,11 +171,24 @@ window.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();in
 canvas.addEventListener('pointerdown',input);
 function burst(x,y,color){for(let i=0;i<12;i++){const a=Math.random()*Math.PI*2,s=1+Math.random()*3;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color})}}
 function drawTile(p,idx){
-  ctx.save();ctx.translate(p.x,p.y);ctx.rotate((dirs[idx]||0)*Math.PI/2);
-  ctx.fillStyle=idx<step?'#23344b':idx===step+1?'#f7d56b':'#17283e';
-  ctx.strokeStyle=idx===step+1?'#fff0ad':'#39516f';ctx.lineWidth=idx===step+1?3:1.5;
-  ctx.shadowColor=idx===step+1?'#f5c95e':'transparent';ctx.shadowBlur=idx===step+1?18:0;
-  ctx.beginPath();ctx.roundRect(-27,-13,54,26,8);ctx.fill();ctx.stroke();ctx.restore();
+  const kind=tileKinds[idx]||'normal';
+  const palette={normal:['#e9edf2','#aab5c2'],turn:['#fff0ad','#d69b25'],fast:['#baf5ff','#16a6c6'],slow:['#e8d6ff','#9564cf']};
+  const pair=palette[kind], fill=pair[0], edge=pair[1];
+  ctx.save();ctx.translate(p.x,p.y);
+  ctx.fillStyle=idx<step?'#d8e0e9':fill;
+  ctx.strokeStyle=edge;ctx.lineWidth=2.5;
+  ctx.shadowColor=idx===step+1?edge:'transparent';ctx.shadowBlur=idx===step+1?16:0;
+  ctx.beginPath();ctx.roundRect(-TILE/2+1,-TILE/2+1,TILE-2,TILE-2,5);ctx.fill();ctx.stroke();
+  ctx.shadowBlur=0;
+  if(kind==='turn'){
+    ctx.fillStyle='#80550c';ctx.font='900 25px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText('↱',0,0);
+  }else if(kind==='fast'||kind==='slow'){
+    ctx.fillStyle=kind==='fast'?'#087b94':'#6840a5';
+    ctx.font='900 22px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(kind==='fast'?'»':'Ⅱ',0,0);
+  }
+  ctx.restore();
 }
 function render(ts){
   const now=audio.currentTime;
@@ -179,9 +204,9 @@ function render(ts){
   }
   const desired=visualPivot, follow=1-Math.exp(-7*dt);
   camera.x+=(desired.x-camera.x)*follow;camera.y+=(desired.y-camera.y)*follow;
-  const scale=Math.min(1.25,Math.max(.65,Math.min(960/720,540/500)));
+  const scale=Math.min(1.05,Math.max(.52,Math.min(960/760,540/620)));
   ctx.save();ctx.translate(480-camera.x*scale,270-camera.y*scale);ctx.scale(scale,scale);
-  ctx.beginPath();nodes.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#9db7d51c';ctx.lineWidth=9;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
+  ctx.beginPath();nodes.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle='#d5e3f355';ctx.lineWidth=10;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke();
   const lo=Math.max(0,step-8),hi=Math.min(nodes.length,step+13);
   for(let i=lo;i<hi;i++)drawTile(nodes[i],i);
   // 타일 중심으로 이동하는 행성도 보간해, 허용 판정 범위 안에서 일찍 입력해도 순간이동하지 않는다.
