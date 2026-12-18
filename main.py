@@ -61,7 +61,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:manip
   <div class="overlay" id="cover"><h2>VOICE OF WIND</h2><p>아무 키나 누르면 시작합니다.<br>카운트다운은 음원의 무음 구간에 맞춰 진행됩니다.</p><button id="start">아무 키나 눌러 시작</button></div>
  </div>
  <div class="bar"><div class="fill" id="progress"></div></div>
- <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · › 완만한 속도 구간 · Ⅱ 여유 구간 · ↱ 방향 전환</div>
+ <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · › 속도 변화 구간 · ↱ 방향 전환</div>
  <audio id="music" preload="auto" src="data:audio/mpeg;base64,%%AUDIO%%"></audio>
 </div>
 <script>
@@ -78,40 +78,45 @@ let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
 let countdownFrame=0, countdownStart=0, countdownDuration=BEATS[0]*1000;
 const SPEED_UP_SET = new Set([32,96,160,224,288,352]);
-const SLOW_DOWN_SET = new Set([64,65,66,67,128,129,130,131,192,193,194,195,256,257,258,259,320,321,322,323,384,385,386,387]);
-const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
+const TURN_SIDE = [1,1,-1,1,-1,-1,1,1,-1,-1,1,-1,1,-1,1,1,-1,1,-1,-1,1,-1,1,-1];
 const TILE = 64, GAP = 64;
 let tileKinds = [];
 function buildMap(){
-  // 한 타일은 원본 음원의 한 박자에 대응시킨다.
-  // 속도 타일에서 중간 박자를 추가하거나 여러 박자를 합치지 않아
-  // 타일 간격과 실제 음악 박자가 어긋나지 않도록 한다.
+  // 원본 오디오의 모든 박자를 그대로 유지: 느린 타일/박자 합치기 없음.
   BEATS=RAW_BEATS.slice();
   COUNT=BEATS.length-1;
-  TURN_SET=new Set(RAW_TURNS.filter(i=>i>=0&&i<COUNT));
+  const turnNodes=RAW_TURNS.filter(i=>Number.isInteger(i)&&i>0&&i<COUNT);
+  TURN_SET=new Set(turnNodes);
   tileKinds=Array(COUNT).fill('normal');
-  for(const i of SPEED_UP_SET) if(i>=0&&i<COUNT) tileKinds[i]='fast';
-  for(const i of SLOW_DOWN_SET) if(i>=0&&i<COUNT&&tileKinds[i]==='normal') tileKinds[i]='slow';
+  for(const i of SPEED_UP_SET) if(i>0&&i<COUNT) tileKinds[i]='fast';
+
   nodes=[{x:0,y:0}];dirs=[];
-  let dir=0,turnNumber=0;const visited=new Set(['0,0']);
+  let dir=0,turnNumber=0;
+  const visited=new Set(['0,0']);
+  const turnSides={};
   for(let i=0;i<COUNT;i++){
-    // 방향 변경은 반드시 실제 회전 타일에서만 적용한다.
+    // i번 타일이 회전 타일이면, 그 타일에 도착한 뒤 다음 변의 방향을 바꾼다.
     if(TURN_SET.has(i)){
-      const side=TURN_SIDE[turnNumber%TURN_SIDE.length];
-      let chosen=null;
-      for(const candidate of [side,-side]){
-        const nd=(dir+candidate+4)%4,v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
-        const prev=nodes[nodes.length-1],key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
-        if(!visited.has(key)){chosen=nd;break;}
+      const preferred=TURN_SIDE[turnNumber%TURN_SIDE.length];
+      let chosenDir=null, chosenSide=preferred;
+      for(const side of [preferred,-preferred]){
+        const nd=(dir+side+4)%4;
+        const v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
+        const prev=nodes[i], key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
+        if(!visited.has(key)){chosenDir=nd;chosenSide=side;break;}
       }
-      if(chosen!==null)dir=chosen;
+      if(chosenDir!==null)dir=chosenDir;
+      turnSides[i]=chosenSide;
       turnNumber++;
     }
     dirs.push(dir);
-    const v=[[1,0],[0,1],[-1,0],[0,-1]][dir],prev=nodes[nodes.length-1];
+    const v=[[1,0],[0,1],[-1,0],[0,-1]][dir],prev=nodes[i];
     const next={x:prev.x+v[0]*GAP,y:prev.y+v[1]*GAP};
-    visited.add(next.x+','+next.y);nodes.push(next);
+    visited.add(next.x+','+next.y);
+    nodes.push(next);
   }
+  // 표시용 회전 방향도 경로 생성 결과에서 가져와 실제 방향 변경과 일치시킨다.
+  window.turnSides=turnSides;
 }
 function norm(a){while(a<=-Math.PI)a+=Math.PI*2;while(a>Math.PI)a-=Math.PI*2;return a}
 function angleTo(a,b){return Math.atan2(b.y-a.y,b.x-a.x)}
@@ -244,21 +249,34 @@ function burst(x,y,color){for(let i=0;i<12;i++){const a=Math.random()*Math.PI*2,
 function drawTile(p,idx){
   const isTurn=TURN_SET.has(idx);
   const kind=tileKinds[idx]||'normal';
-  const palette={normal:['#e9edf2','#aab5c2'],turn:['#fff0ad','#d69b25'],fast:['#baf5ff','#16a6c6'],slow:['#e8d6ff','#9564cf']};
+  const palette={normal:['#eaf1ff','#8297b8'],turn:['#fff0ad','#d69b25'],fast:['#baf5ff','#16a6c6']};
   const pair=palette[isTurn?'turn':kind], fill=pair[0], edge=pair[1];
+  const variant=idx%6;
   ctx.save();ctx.translate(p.x,p.y);
   ctx.fillStyle=idx<step?'#d8e0e9':fill;
-  ctx.strokeStyle=edge;ctx.lineWidth=2.5;
-  ctx.shadowColor=idx===step+1?edge:'transparent';ctx.shadowBlur=idx===step+1?16:0;
-  ctx.beginPath();ctx.roundRect(-TILE/2+1,-TILE/2+1,TILE-2,TILE-2,5);ctx.fill();ctx.stroke();
+  ctx.strokeStyle=edge;ctx.lineWidth=isTurn?3:2;
+  ctx.shadowColor=idx===step+1?edge:'transparent';ctx.shadowBlur=idx===step+1?18:0;
+  ctx.beginPath();ctx.roundRect(-TILE/2+1,-TILE/2+1,TILE-2,TILE-2,isTurn?12:variant%2?18:5);ctx.fill();ctx.stroke();
   ctx.shadowBlur=0;
+  ctx.globalAlpha=idx<step?.32:.72;
+  ctx.strokeStyle=edge;ctx.fillStyle=edge;ctx.lineWidth=2;
   if(isTurn){
-    ctx.fillStyle='#80550c';ctx.font='900 25px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText('↱',0,0);
-  }else if(kind==='fast'||kind==='slow'){
-    ctx.fillStyle=kind==='fast'?'#087b94':'#6840a5';
-    ctx.font='900 22px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(kind==='fast'?'›':'Ⅱ',0,0);
+    const side=(window.turnSides&&window.turnSides[idx])||1;
+    const glyph=side===1?'↱':'↰';
+    ctx.font='900 27px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(glyph,0,1);
+    ctx.beginPath();ctx.arc(0,0,22,Math.PI*.15,Math.PI*.85);ctx.stroke();
+  }else if(kind==='fast'){
+    ctx.font='900 23px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('››',0,0);
+    ctx.beginPath();ctx.moveTo(-21,19);ctx.lineTo(21,19);ctx.stroke();
+  }else{
+    // 일반 타일도 여섯 가지 패턴으로 변주해 길의 리듬감을 살린다.
+    if(variant===0){ctx.beginPath();ctx.arc(0,0,7,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(0,0,18,0,Math.PI*2);ctx.stroke();}
+    else if(variant===1){ctx.beginPath();ctx.moveTo(-20,-12);ctx.lineTo(20,-12);ctx.moveTo(-20,0);ctx.lineTo(20,0);ctx.moveTo(-20,12);ctx.lineTo(20,12);ctx.stroke();}
+    else if(variant===2){ctx.save();ctx.rotate(Math.PI/4);ctx.strokeRect(-12,-12,24,24);ctx.fillRect(-3,-3,6,6);ctx.restore();}
+    else if(variant===3){ctx.beginPath();ctx.arc(0,0,15,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.arc(0,0,4,0,Math.PI*2);ctx.fill();}
+    else if(variant===4){ctx.beginPath();ctx.moveTo(-17,-17);ctx.lineTo(17,17);ctx.moveTo(17,-17);ctx.lineTo(-17,17);ctx.stroke();}
+    else {ctx.beginPath();ctx.moveTo(-19,0);ctx.lineTo(0,-17);ctx.lineTo(19,0);ctx.lineTo(0,17);ctx.closePath();ctx.stroke();}
   }
   ctx.restore();
 }
