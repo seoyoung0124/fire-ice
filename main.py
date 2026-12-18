@@ -40,6 +40,7 @@ BEATS = [1.997,2.601,3.251,3.855,4.505,5.108,5.759,6.362,6.966,7.616,8.266,8.87,
 TURN_STEPS = [1,5,9,13,17,21,25,29,33,37,41,45,49,53,58,61,65,67,69,73,77,82,85,89,93,97,101,105,109,113,117,121,123,127,129,134,138,141,147,149,153,155,157,161,166,170,173,178,181,185,189,191,196,201,205,209,213,217,221,226,229,233,237,243,245,249,253,257,261,265,270,273,277,283,286,291,295,297,301,303,305,309,313,316,321,323,326,329,333,335,341,345,349,353,355,361,365,367,369,373,377,383,388,393,396,401,406,408]
 
 beat_json = __import__("json").dumps(BEATS, separators=(",", ":"))
+turn_json = __import__("json").dumps(TURN_STEPS, separators=(",", ":"))
 html = r"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -69,7 +70,7 @@ const audio=document.getElementById('music'), canvas=document.getElementById('ga
 const cover=document.getElementById('cover'), startBtn=document.getElementById('start');
 const scoreEl=document.getElementById('score'),comboEl=document.getElementById('combo'),stepEl=document.getElementById('step'),feedback=document.getElementById('feedback'),progress=document.getElementById('progress');
 const R=34, GAP=88, COUNT=BEATS.length-1;
-const TURN_SET = new Set([1,5,9,13,17,21,25,29,33,37,41,45,49,53,58,61,65,67,69,73,77,82,85,89,93,97,101,105,109,113,117,121,123,127,129,134,138,141,147,149,153,155,157,161,166,170,173,178,181,185,189,191,196,201,205,209,213,217,221,226,229,233,237,243,245,249,253,257,261,265,270,273,277,283,286,291,295,297,301,303,305,309,313,316,321,323,326,329,333,335,341,345,349,353,355,361,365,367,369,373,377,383,388,393,396,401,406,408]);
+const TURN_SET = new Set(%%TURNS%%);
 let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
 function buildMap(){
@@ -199,5 +200,5 @@ function render(ts){
 }
 buildMap();requestAnimationFrame(render);
 </script></body></html>"""
-html = html.replace("%%AUDIO%%", audio_b64).replace("%%BEATS%%", beat_json)
+html = html.replace("%%AUDIO%%", audio_b64).replace("%%BEATS%%", beat_json).replace("%%TURNS%%", turn_json)
 components.html(html, height=690, scrolling=False)
