@@ -77,7 +77,7 @@ let TURN_SET = new Set(RAW_TURNS);
 let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
 let countdownFrame=0, countdownStart=0, countdownDuration=BEATS[0]*1000;
-const SPEED_UP_SET = new Set([32,33,34,35,96,97,98,99,160,161,162,163,224,225,226,227,288,289,290,291,352,353,354,355]);
+const SPEED_UP_SET = new Set([32,96,160,224,288,352]);
 const SLOW_DOWN_SET = new Set([64,65,66,67,128,129,130,131,192,193,194,195,256,257,258,259,320,321,322,323,384,385,386,387]);
 const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
 const TILE = 64, GAP = 64;
@@ -88,7 +88,7 @@ function buildMap(){
     const outIndex=kinds.length;
     if(SPEED_UP_SET.has(i)){
       const mid=(RAW_BEATS[i]+RAW_BEATS[i+1])/2;
-      schedule.push(mid,RAW_BEATS[i+1]);kinds.push('fast','fast');
+      schedule.push(mid,RAW_BEATS[i+1]);kinds.push('fast','normal');
       if(rawTurns.has(i))turns.push(outIndex);
       i++;
     }else if(SLOW_DOWN_SET.has(i)&&i+2<RAW_BEATS.length){
@@ -229,16 +229,17 @@ window.addEventListener('keydown',e=>{
 canvas.addEventListener('pointerdown',input);
 function burst(x,y,color){for(let i=0;i<12;i++){const a=Math.random()*Math.PI*2,s=1+Math.random()*3;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color})}}
 function drawTile(p,idx){
+  const isTurn=TURN_SET.has(idx);
   const kind=tileKinds[idx]||'normal';
   const palette={normal:['#e9edf2','#aab5c2'],turn:['#fff0ad','#d69b25'],fast:['#baf5ff','#16a6c6'],slow:['#e8d6ff','#9564cf']};
-  const pair=palette[kind], fill=pair[0], edge=pair[1];
+  const pair=palette[isTurn?'turn':kind], fill=pair[0], edge=pair[1];
   ctx.save();ctx.translate(p.x,p.y);
   ctx.fillStyle=idx<step?'#d8e0e9':fill;
   ctx.strokeStyle=edge;ctx.lineWidth=2.5;
   ctx.shadowColor=idx===step+1?edge:'transparent';ctx.shadowBlur=idx===step+1?16:0;
   ctx.beginPath();ctx.roundRect(-TILE/2+1,-TILE/2+1,TILE-2,TILE-2,5);ctx.fill();ctx.stroke();
   ctx.shadowBlur=0;
-  if(kind==='turn'){
+  if(isTurn){
     ctx.fillStyle='#80550c';ctx.font='900 25px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillText('↱',0,0);
   }else if(kind==='fast'||kind==='slow'){
