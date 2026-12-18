@@ -13,23 +13,23 @@ header, footer {visibility:hidden;}
 .block-container {max-width: 1120px; padding-top: 1.5rem; padding-bottom: 1rem;}
 h1 {text-align:center; letter-spacing:-1.5px; font-weight:800;}
 .sub {text-align:center;color:#91a6c4;margin-top:-8px;margin-bottom:20px;}
-div[data-testid="stFileUploader"] {max-width:560px;margin:0 auto;}
-div[data-testid="stFileUploader"] section {background:#101b2c;border:1px solid #263a55;border-radius:14px;}
 </style>
 """, unsafe_allow_html=True)
 
 st.markdown("<h1>🔥 VOICE OF WIND ❄️</h1><div class='sub'>A single-song rhythm map · Listen, feel the beat, and guide the planets.</div>", unsafe_allow_html=True)
 
-audio_path = Path("assets/Voice Of Wind.mp3")
-audio_bytes = audio_path.read_bytes() if audio_path.exists() else None
-if audio_bytes is None:
-    uploaded = st.file_uploader("Voice Of Wind.mp3 음원 불러오기", type=["mp3"])
-    if uploaded is not None:
-        audio_bytes = uploaded.getvalue()
+# GitHub 저장소에 assets/Voice Of Wind.mp3로 넣은 음원을 자동으로 불러옵니다.
+audio_path = Path(__file__).parent / "assets" / "Voice Of Wind.mp3"
 
-if audio_bytes is None:
-    st.info("게임을 시작하려면 Voice Of Wind.mp3를 업로드해 주세요. 저장소에 assets/Voice Of Wind.mp3 파일을 추가하면 자동으로 불러옵니다.")
+if not audio_path.is_file():
+    st.error(
+        "게임 음원 파일을 찾을 수 없습니다. "
+        "GitHub 저장소에 assets/Voice Of Wind.mp3 경로로 "
+        "Voice Of Wind.mp3 파일을 업로드해 주세요."
+    )
     st.stop()
+
+audio_bytes = audio_path.read_bytes()
 
 audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
 
