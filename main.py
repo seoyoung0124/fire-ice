@@ -58,7 +58,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:manip
 <div class="shell">
  <div class="top"><div class="stats"><span>SCORE <b id="score">0</b></span><span>COMBO <b id="combo">0</b></span><span>STEP <b id="step">0 / 396</b></span></div><div id="feedback">준비 완료</div></div>
  <div class="stage"><canvas id="game" width="960" height="540"></canvas>
-  <div class="overlay" id="cover"><h2>VOICE OF WIND</h2><p>음악의 박자에 맞춰 클릭하거나 스페이스바를 누르세요.<br>행성이 다음 타일에 도착하는 순간 입력하면 됩니다.</p><button id="start">PLAY</button></div>
+  <div class="overlay" id="cover"><h2>VOICE OF WIND</h2><p>아무 키나 누르면 시작합니다.<br>카운트다운은 음원의 무음 구간에 맞춰 진행됩니다.</p><button id="start">아무 키나 눌러 시작</button></div>
  </div>
  <div class="bar"><div class="fill" id="progress"></div></div>
  <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · » 빠른 구간 · Ⅱ 느린 구간 · ↱ 방향 전환</div>
@@ -76,6 +76,7 @@ const RAW_TURNS = %%TURNS%%;
 let TURN_SET = new Set(RAW_TURNS);
 let nodes=[], dirs=[], step=0, score=0, combo=0, best=0, state='ready', camera={x:0,y:0}, particles=[], lastFrame=0;
 let currentAngle=0, targetAngle=0, angleDelta=0, pivot={x:0,y:0}, segmentStartTime=0, pivotTween=null, hitWindow=.15;
+let countdownFrame=0, countdownStart=0, countdownDuration=BEATS[0]*1000;
 const SPEED_UP_SET = new Set([32,33,34,35,96,97,98,99,160,161,162,163,224,225,226,227,288,289,290,291,352,353,354,355]);
 const SLOW_DOWN_SET = new Set([64,65,66,67,128,129,130,131,192,193,194,195,256,257,258,259,320,321,322,323,384,385,386,387]);
 const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
@@ -166,7 +167,12 @@ function advance(now){
   if(Math.abs(Math.abs(angleDelta)-Math.PI)<.001)angleDelta=-Math.PI;
   stepEl.textContent=step+' / '+COUNT;
 }
-function restart(){audio.pause();audio.currentTime=0;cover.style.display='flex';cover.innerHTML='<h2>VOICE OF WIND</h2><p>음악의 박자에 맞춰 클릭하거나 스페이스바를 누르세요.<br>행성이 다음 타일에 도착하는 순간 입력하면 됩니다.</p><button id="start">PLAY</button>';document.getElementById('start').onclick=startGame;feedback.textContent='준비 완료';}
+function restart(){
+  cancelAnimationFrame(countdownFrame);audio.pause();audio.currentTime=0;state='ready';
+  cover.style.display='flex';
+  cover.innerHTML='<h2>VOICE OF WIND</h2><p>아무 키나 누르면 시작합니다.<br>카운트다운은 음원의 무음 구간에 맞춰 진행됩니다.</p><button id="start">아무 키나 눌러 시작</button>';
+  document.getElementById('start').onclick=startGame;feedback.textContent='준비 완료';progress.style.width='0%';
+}
 function input(){
   if(state!=='playing')return;
   const now=audio.currentTime, target=BEATS[step+1];
@@ -179,14 +185,47 @@ function input(){
     advance(now);
   }else if(diff>hitWindow){
     state='failed';audio.pause();combo=0;feedback.textContent='MISS — 다시 도전해 보세요';feedback.style.color='#ff6b87';
-    cover.style.display='flex';cover.innerHTML='<h2>TRY AGAIN</h2><p>박자를 놓쳤어요. 음악을 다시 듣고 도전해 보세요.</p><button id="again">RESTART</button>';document.getElementById('again').onclick=restart;
+    const percent=Math.max(0,Math.min(100,Math.round(step/COUNT*100)));
+    cover.style.display='flex';cover.innerHTML='<h2>GAME OVER</h2><p>진행률 <strong style="color:#55d5ff;font-size:30px">'+percent+'%</strong><br>점수 '+score.toLocaleString()+' · 최고 콤보 '+best+'<br>다시 도전해 보세요.</p><button id="again">RESTART</button>';document.getElementById('again').onclick=restart;
   }else{
     feedback.textContent='READY';feedback.style.color='#8ca6c8';
   }
 }
-function startGame(){audio.currentTime=0;reset();cover.style.display='none';audio.play().catch(()=>{state='ready';cover.style.display='flex';feedback.textContent='오디오 재생을 허용해 주세요';});}
+function startGame(){
+  if(state==='countdown'||state==='playing')return;
+  cancelAnimationFrame(countdownFrame);
+  audio.pause();audio.currentTime=0;state='countdown';countdownStart=performance.now();
+  countdownDuration=Math.max(1500,BEATS[0]*1000);
+  cover.style.display='flex';
+  cover.innerHTML='<h2 id="countNum" style="font-size:clamp(64px,12vw,112px);color:#55d5ff">3</h2><p>GET READY</p>';
+  // 재생은 사용자 입력 이벤트 안에서 시작한다. 곡의 무음 도입부가 카운트다운과 겹친다.
+  audio.play().then(()=>{
+    const tick=(now)=>{
+      if(state!=='countdown')return;
+      const elapsed=now-countdownStart, remain=countdownDuration-elapsed;
+      const count=Math.max(1,Math.ceil(remain/(countdownDuration/3)));
+      const num=document.getElementById('countNum');
+      if(num)num.textContent=remain>0?String(count):'GO!';
+      if(remain<=0){
+        reset();cover.style.display='none';
+        // 오디오 재생 시점과 첫 분석 박자(BEATS[0])를 그대로 맞춘다.
+        return;
+      }
+      countdownFrame=requestAnimationFrame(tick);
+    };
+    countdownFrame=requestAnimationFrame(tick);
+  }).catch(()=>{
+    state='ready';audio.pause();audio.currentTime=0;cover.style.display='flex';
+    cover.innerHTML='<h2>VOICE OF WIND</h2><p>오디오 재생을 허용한 뒤 아무 키나 눌러 시작하세요.</p><button id="start">다시 시작</button>';
+    document.getElementById('start').onclick=startGame;
+  });
+}
 startBtn.onclick=startGame;
-window.addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();input()}});
+window.addEventListener('keydown',e=>{
+  if(state==='ready'){if(e.code==='Tab')return;e.preventDefault();startGame();return;}
+  if(state==='countdown'){e.preventDefault();return;}
+  if(e.code==='Space'){e.preventDefault();input();}
+});
 canvas.addEventListener('pointerdown',input);
 function burst(x,y,color){for(let i=0;i<12;i++){const a=Math.random()*Math.PI*2,s=1+Math.random()*3;particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color})}}
 function drawTile(p,idx){
