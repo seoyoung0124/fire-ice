@@ -61,7 +61,7 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;touch-action:manip
   <div class="overlay" id="cover"><h2>VOICE OF WIND</h2><p>아무 키나 누르면 시작합니다.<br>카운트다운은 음원의 무음 구간에 맞춰 진행됩니다.</p><button id="start">아무 키나 눌러 시작</button></div>
  </div>
  <div class="bar"><div class="fill" id="progress"></div></div>
- <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · » 빠른 구간 · Ⅱ 느린 구간 · ↱ 방향 전환</div>
+ <div class="hint">SPACE / CLICK · 박자 판정 ±150ms · › 완만한 속도 구간 · Ⅱ 여유 구간 · ↱ 방향 전환</div>
  <audio id="music" preload="auto" src="data:audio/mpeg;base64,%%AUDIO%%"></audio>
 </div>
 <script>
@@ -83,35 +83,28 @@ const TURN_SIDE = [1,1,-1,-1,1,-1,-1,1,1,-1,1,-1];
 const TILE = 64, GAP = 64;
 let tileKinds = [];
 function buildMap(){
-  const rawTurns=new Set(RAW_TURNS), schedule=[RAW_BEATS[0]], kinds=[], turns=[];
-  for(let i=0;i<RAW_BEATS.length-1;){
-    const outIndex=kinds.length;
-    if(SPEED_UP_SET.has(i)){
-      const mid=(RAW_BEATS[i]+RAW_BEATS[i+1])/2;
-      schedule.push(mid,RAW_BEATS[i+1]);kinds.push('fast','normal');
-      if(rawTurns.has(i))turns.push(outIndex);
-      i++;
-    }else if(SLOW_DOWN_SET.has(i)&&i+2<RAW_BEATS.length){
-      schedule.push(RAW_BEATS[i+2]);kinds.push('slow');
-      if(rawTurns.has(i)||rawTurns.has(i+1))turns.push(outIndex);
-      i+=2;
-    }else{
-      schedule.push(RAW_BEATS[i+1]);kinds.push('normal');
-      if(rawTurns.has(i))turns.push(outIndex);
-      i++;
-    }
-  }
-  BEATS=schedule;COUNT=BEATS.length-1;TURN_SET=new Set(turns);tileKinds=kinds;
+  // 한 타일은 원본 음원의 한 박자에 대응시킨다.
+  // 속도 타일에서 중간 박자를 추가하거나 여러 박자를 합치지 않아
+  // 타일 간격과 실제 음악 박자가 어긋나지 않도록 한다.
+  BEATS=RAW_BEATS.slice();
+  COUNT=BEATS.length-1;
+  TURN_SET=new Set(RAW_TURNS.filter(i=>i>=0&&i<COUNT));
+  tileKinds=Array(COUNT).fill('normal');
+  for(const i of SPEED_UP_SET) if(i>=0&&i<COUNT) tileKinds[i]='fast';
+  for(const i of SLOW_DOWN_SET) if(i>=0&&i<COUNT&&tileKinds[i]==='normal') tileKinds[i]='slow';
   nodes=[{x:0,y:0}];dirs=[];
   let dir=0,turnNumber=0;const visited=new Set(['0,0']);
   for(let i=0;i<COUNT;i++){
+    // 방향 변경은 반드시 실제 회전 타일에서만 적용한다.
     if(TURN_SET.has(i)){
       const side=TURN_SIDE[turnNumber%TURN_SIDE.length];
+      let chosen=null;
       for(const candidate of [side,-side]){
         const nd=(dir+candidate+4)%4,v=[[1,0],[0,1],[-1,0],[0,-1]][nd];
         const prev=nodes[nodes.length-1],key=(prev.x+v[0]*GAP)+','+(prev.y+v[1]*GAP);
-        if(!visited.has(key)){dir=nd;break;}
+        if(!visited.has(key)){chosen=nd;break;}
       }
+      if(chosen!==null)dir=chosen;
       turnNumber++;
     }
     dirs.push(dir);
@@ -265,7 +258,7 @@ function drawTile(p,idx){
   }else if(kind==='fast'||kind==='slow'){
     ctx.fillStyle=kind==='fast'?'#087b94':'#6840a5';
     ctx.font='900 22px Inter, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    ctx.fillText(kind==='fast'?'»':'Ⅱ',0,0);
+    ctx.fillText(kind==='fast'?'›':'Ⅱ',0,0);
   }
   ctx.restore();
 }
