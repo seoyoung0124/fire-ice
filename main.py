@@ -147,7 +147,7 @@ function input(){
     const p=planetPos(now);burst(p.x,p.y,'#4bd2ff');
     advance(now);
   }else if(diff>hitWindow){
-    state='failed';combo=0;feedback.textContent='MISS — 다시 도전해 보세요';feedback.style.color='#ff6b87';
+    state='failed';audio.pause();combo=0;feedback.textContent='MISS — 다시 도전해 보세요';feedback.style.color='#ff6b87';
     cover.style.display='flex';cover.innerHTML='<h2>TRY AGAIN</h2><p>박자를 놓쳤어요. 음악을 다시 듣고 도전해 보세요.</p><button id="again">RESTART</button>';document.getElementById('again').onclick=restart;
   }else{
     feedback.textContent='READY';feedback.style.color='#8ca6c8';
