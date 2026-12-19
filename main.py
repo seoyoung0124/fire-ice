@@ -226,14 +226,10 @@ function startGame(){
   // 일부 브라우저/Streamlit iframe에서 play()가 지연되어 시작 화면이 멈추는 현상을 방지한다.
   const playPromise=audio.play();
   if(playPromise && typeof playPromise.catch==='function'){
+    // 오디오 자동재생이 차단되어도 카운트다운과 화면 시작을 취소하지 않는다.
     playPromise.catch(()=>{
-      if(state==='countdown'){
-        state='ready';
-        cancelAnimationFrame(countdownFrame);
-        audio.pause();audio.currentTime=0;
-        cover.style.display='flex';
-        cover.innerHTML='<h2>VOICE OF WIND</h2><p>브라우저에서 오디오 재생을 허용한 뒤 다시 시작하세요.</p><button id="start">다시 시작</button>';
-      }
+      feedback.textContent='오디오 재생이 차단되었습니다. 브라우저 사이트 설정에서 소리를 허용해 주세요.';
+      feedback.style.color='#ffb86b';
     });
   }
   const tick=(now)=>{
@@ -251,6 +247,10 @@ function startGame(){
   countdownFrame=requestAnimationFrame(tick);
 }
 startBtn.onclick=startGame;
+// iframe 안에서 버튼이 다시 그려져도 시작 입력을 받을 수 있도록 덮개에 위임한다.
+cover.addEventListener('click',e=>{
+  if(e.target.closest('button') && state==='ready') startGame();
+});
 window.addEventListener('keydown',e=>{
   if(state==='ready'){if(e.code==='Tab')return;e.preventDefault();startGame();return;}
   if(state==='countdown'){e.preventDefault();return;}
