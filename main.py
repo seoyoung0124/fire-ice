@@ -222,26 +222,33 @@ function startGame(){
   cover.style.display='flex';
   cover.innerHTML='<h2 id="countNum" style="font-size:clamp(64px,12vw,112px);color:#55d5ff">3</h2><p>GET READY</p>';
   // 재생은 사용자 입력 이벤트 안에서 시작한다. 곡의 무음 도입부가 카운트다운과 겹친다.
-  audio.play().then(()=>{
-    const tick=(now)=>{
-      if(state!=='countdown')return;
-      const elapsed=now-countdownStart, remain=countdownDuration-elapsed;
-      const count=Math.max(1,Math.ceil(remain/(countdownDuration/3)));
-      const num=document.getElementById('countNum');
-      if(num)num.textContent=remain>0?String(count):'GO!';
-      if(remain<=0){
-        reset();cover.style.display='none';
-        // 오디오 재생 시점과 첫 분석 박자(BEATS[0])를 그대로 맞춘다.
-        return;
+  // 카운트다운은 오디오 재생 Promise의 완료 여부와 분리해 즉시 시작한다.
+  // 일부 브라우저/Streamlit iframe에서 play()가 지연되어 시작 화면이 멈추는 현상을 방지한다.
+  const playPromise=audio.play();
+  if(playPromise && typeof playPromise.catch==='function'){
+    playPromise.catch(()=>{
+      if(state==='countdown'){
+        state='ready';
+        cancelAnimationFrame(countdownFrame);
+        audio.pause();audio.currentTime=0;
+        cover.style.display='flex';
+        cover.innerHTML='<h2>VOICE OF WIND</h2><p>브라우저에서 오디오 재생을 허용한 뒤 다시 시작하세요.</p><button id="start">다시 시작</button>';
       }
-      countdownFrame=requestAnimationFrame(tick);
-    };
+    });
+  }
+  const tick=(now)=>{
+    if(state!=='countdown')return;
+    const elapsed=now-countdownStart, remain=countdownDuration-elapsed;
+    const count=Math.max(1,Math.ceil(remain/(countdownDuration/3)));
+    const num=document.getElementById('countNum');
+    if(num)num.textContent=remain>0?String(count):'GO!';
+    if(remain<=0){
+      reset();cover.style.display='none';
+      return;
+    }
     countdownFrame=requestAnimationFrame(tick);
-  }).catch(()=>{
-    state='ready';audio.pause();audio.currentTime=0;cover.style.display='flex';
-    cover.innerHTML='<h2>VOICE OF WIND</h2><p>오디오 재생을 허용한 뒤 아무 키나 눌러 시작하세요.</p><button id="start">다시 시작</button>';
-    document.getElementById('start').onclick=startGame;
-  });
+  };
+  countdownFrame=requestAnimationFrame(tick);
 }
 startBtn.onclick=startGame;
 window.addEventListener('keydown',e=>{
